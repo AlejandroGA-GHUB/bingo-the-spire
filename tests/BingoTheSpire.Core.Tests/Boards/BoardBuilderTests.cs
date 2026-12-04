@@ -236,7 +236,7 @@ public class BoardBuilderTests
     public void GoalsEveryoneCompletesAtOnce_StayOffLockoutBoards()
     {
         var goals = BuiltInGoals.List;
-        string[] shared = ["elites_defeated", "bosses_defeated", "quick_win"];
+        string[] shared = ["elites_defeated", "bosses_defeated", "quick_win", "event_rooms"];
         List<string> Eligible(BingoMode mode) =>
             BoardBuilder.EligibleGoals(goals, Request(mode: mode), "Standard", DetectionCapabilities.All).Select(g => g.Id).ToList();
 

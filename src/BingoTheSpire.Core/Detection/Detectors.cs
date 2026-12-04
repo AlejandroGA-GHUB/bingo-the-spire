@@ -481,3 +481,109 @@ public sealed class DebuffStacksDetector(int target, string? powerId, bool poole
         }
     }
 }
+
+/// <summary>
+/// "Visit {n} event rooms". Everyone in the run enters each room together, so all players count
+/// every event room (the goal is kept off Lockout boards). Ancient rooms, the event that opens
+/// each act, don't count. Each floor counts once, so a room entered again after a Continue doesn't.
+/// </summary>
+public sealed class EventRoomsDetector(int target) : IDetector
+{
+    // (act, floor within the act): older journals have no run-wide floor number.
+    private readonly HashSet<(int Act, int Floor)> _floors = [];
+
+    public void Handle(GameEvent evt, DetectionContext context, IDetectionSink sink)
+    {
+        if (evt is not RoomEntered { RoomType: "Event" } room || room.MapPoint == "Ancient")
+        {
+            return;
+        }
+        if (!_floors.Add(evt.At is { } at ? (at.Act, at.ActFloor) : (-1, context.RoomIndex)))
+        {
+            return;
+        }
+        var count = _floors.Count;
+        foreach (var player in context.Players)
+        {
+            sink.Progress(player, Math.Min(count, target), target);
+            if (count >= target)
+            {
+                sink.Complete(player, $"visited {count} event rooms");
+            }
+        }
+    }
+}
+
+/// <summary>
+/// "Gain {n}+ Max HP" over the run: every rise in a player's Max HP adds up, losses aside. The game
+/// reports Max HP with every HP change, and a Max HP gain heals by the same amount, so each gain
+/// shows up. Starts from the Max HP each player had when the mod attached. Pooled, the team's gains add up.
+/// </summary>
+public sealed class MaxHpGainDetector(int target, bool pooled = false) : IDetector
+{
+    private readonly Dictionary<ulong, int> _maxHp = new();
+    private readonly Dictionary<ulong, int> _gained = new();
+
+    public void Handle(GameEvent evt, DetectionContext context, IDetectionSink sink)
+    {
+        switch (evt)
+        {
+            case RunAttached run:
+                foreach (var p in run.Players.Where(p => p.MaxHp > 0))
+                {
+                    _maxHp[p.PlayerId] = p.MaxHp;
+                }
+                break;
+            case HpChanged { MaxHp: > 0 } hp:
+                var player = hp.PlayerId;
+                var gain = _maxHp.TryGetValue(player, out var before) ? hp.MaxHp - before : 0;
+                _maxHp[player] = hp.MaxHp;
+                if (gain <= 0)
+                {
+                    return;
+                }
+                _gained[player] = _gained.GetValueOrDefault(player) + gain;
+                var total = pooled ? _gained.Values.Sum() : _gained[player];
+                foreach (var member in Pool.Members(context, pooled ? Pool.Team : player, player))
+                {
+                    sink.Progress(member, Math.Min(total, target), target);
+                }
+                if (total >= target)
+                {
+                    sink.Complete(player, Pool.Evidence(pooled, $"gained {total} Max HP"));
+                }
+                break;
+        }
+    }
+}
+
+/// <summary>"Channel {n} different orb types in a single fight". Modded orbs count as their own type.</summary>
+public sealed class OrbTypesDetector(int target) : IDetector
+{
+    private readonly Dictionary<ulong, HashSet<string>> _types = new();
+
+    public void Handle(GameEvent evt, DetectionContext context, IDetectionSink sink)
+    {
+        switch (evt)
+        {
+            case CombatStarting:
+                _types.Clear();
+                break;
+            case OrbChanneled orb:
+                if (!_types.TryGetValue(orb.PlayerId, out var types))
+                {
+                    _types[orb.PlayerId] = types = [];
+                }
+                if (!types.Add(orb.OrbId))
+                {
+                    return;
+                }
+                sink.Progress(orb.PlayerId, Math.Min(types.Count, target), target);
+                if (types.Count >= target)
+                {
+                    sink.Complete(orb.PlayerId, $"channeled {types.Count} orb types in one fight");
+                }
+                break;
+        }
+    }
+}

@@ -128,7 +128,7 @@ internal static class Adapter
                 GameMode: runState.GameMode.ToString(),
                 IsCustom: IsCustomRun(runState),
                 Ascension: runState.AscensionLevel,
-                Players: runState.Players.Select(p => new PlayerInfo(p.NetId, p.Character.Id.Entry)).ToList(),
+                Players: runState.Players.Select(p => new PlayerInfo(p.NetId, p.Character.Id.Entry, p.Creature.MaxHp)).ToList(),
                 LocalPlayerId: LocalContext.NetId,
                 StartTime: RunStartTime()));
         });
@@ -315,7 +315,7 @@ internal static class Adapter
     public static void OnRoomEntered(AbstractRoom room)
     {
         _inCombat = false;
-        Publish(new RoomEntered(room.RoomType.ToString(), room.ModelId?.Entry));
+        Publish(new RoomEntered(room.RoomType.ToString(), room.ModelId?.Entry, MapPointOfCurrentRoom()));
         // The game has no hook for losing gold outside shops (events, thieves), so check everyone's
         // gold at each new room to keep "gold held" honest.
         foreach (var player in _run?.Players ?? [])
@@ -498,6 +498,30 @@ internal static class Adapter
     private static ulong? PlayerIdOf(Creature? creature) => (creature?.Player ?? creature?.PetOwner)?.NetId;
 
     private static int ToInt(decimal value) => (int)Math.Round(value, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// The kind of map point being entered ("Unknown", "Ancient", …), by name. The game adds the
+    /// point to the run's history just before entering its room. Null if it can't be read.
+    /// </summary>
+    private static string? MapPointOfCurrentRoom()
+    {
+        try
+        {
+            return _run?.CurrentMapPointHistoryEntry?.MapPointType.ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static void OnSummoned(MegaCrit.Sts2.Core.Entities.Players.Player summoner, decimal amount)
+    {
+        if (summoner.Osty is { } pet)
+        {
+            Publish(new Summoned(summoner.NetId, ToInt(amount), pet.MaxHp));
+        }
+    }
 
     // ---- Startup report ----
 

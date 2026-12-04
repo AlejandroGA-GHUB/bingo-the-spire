@@ -53,11 +53,17 @@ public class ReplayTests
         var done = Replay("main-ironclad-act1.jsonl");
         Assert.Equal(
         [
-            "attacks_in_turn:4", "card_removals:1", "cards_in_turn:6", "draw_in_turn:9", "elites_defeated:2", "energy_in_turn:4", "energy_in_turn:5",
-            "exact_kills:2", "flawless_elite:-", "flawless_hallways:3", "gold_held:250", "gold_held:350",
-            "quick_win:1", "quick_win:2", "shop_spree:2", "shop_spree:3", "shuffles_in_combat:2", "shuffles_in_combat:3",
+            "attacks_in_turn:4", "blocked_in_combat:30", "card_removals:1", "cards_in_turn:6", "draw_in_turn:9", "elites_defeated:2",
+            "energy_in_turn:4", "energy_in_turn:5", "event_rooms:3", "exact_kills:2", "flawless_elite:-", "flawless_hallways:3", "gold_held:250", "gold_held:350",
+            "quick_win:1", "quick_win:2", "shop_gold_spent:150", "shop_gold_spent:250", "shop_gold_spent:400", "shop_spree:2", "shop_spree:3",
+            "shuffles_in_combat:2", "shuffles_in_combat:3",
         ], done.Keys.Order(StringComparer.Ordinal));
         Assert.Equal("bought 3 items in one shop visit", done["shop_spree:3"]);
+        // Neow, Trash Heap and The Legends Were True. Neow is an Ancient, but this recording is older than
+        // the map point on RoomEntered, so it can't tell; live games leave Ancients out.
+        Assert.Equal("visited 3 event rooms", done["event_rooms:3"]);
+        // 408 gold after the floor 12 elite: a card (89), a relic (243) and a card removal (75).
+        Assert.Equal("spent 407 gold in one shop visit", done["shop_gold_spent:400"]);
         Assert.Equal("held 371 gold", done["gold_held:350"]);
     }
 

@@ -36,6 +36,10 @@ public static class DetectorCatalog
             (e, _) => e is CardDrawn c ? Mine(c.PlayerId) : None, n => $"drew {n} cards in one turn"),
         ["EnergyInTurn"] = Counter(Scope.Turn, [nameof(EnergySpent)],
             (e, _) => e is EnergySpent s ? Mine(s.PlayerId, s.Amount) : None, n => $"spent {n} energy in one turn"),
+        // Cards played for no energy and no stars. Cards the game plays by itself don't count.
+        ["ZeroCostInTurn"] = Counter(Scope.Turn, [nameof(CardPlayed)],
+            (e, _) => e is CardPlayed { EnergySpent: 0, StarsSpent: 0, IsAutoPlay: false } c ? Mine(c.PlayerId) : None,
+            n => $"{n} cards that cost 0 in one turn"),
 
         // ---- Per combat ---------------------------------------------------------------------
         ["PowersPlayedInCombat"] = Counter(Scope.Combat, [nameof(CardPlayed), nameof(CombatStarting)],
@@ -48,6 +52,14 @@ public static class DetectorCatalog
             (e, _) => e is CardGenerated { PlayerId: { } p } ? Mine(p) : None, n => $"created {n} cards in one fight"),
         ["PotionsInCombat"] = Counter(Scope.Combat, [nameof(PotionUsed), nameof(CombatStarting)],
             (e, _) => e is PotionUsed p ? Mine(p.PlayerId) : None, n => $"{n} potions in one fight"),
+        // Discards by card effects only: the hand going to the discard pile at the end of a turn isn't one.
+        ["CardsDiscardedInCombat"] = Counter(Scope.Combat, [nameof(CardDiscarded), nameof(CombatStarting)],
+            (e, _) => e is CardDiscarded c ? Mine(c.PlayerId) : None, n => $"discarded {n} cards in one fight"),
+        ["ShivsInCombat"] = Counter(Scope.Combat, [nameof(CardPlayed), nameof(CombatStarting)],
+            (e, _) => e is CardPlayed { CardId: "SHIV" } c ? Mine(c.PlayerId) : None, n => $"played {n} Shivs in one fight"),
+        // Damage a player's Block took off enemy hits (and any other damage).
+        ["BlockedInCombat"] = Counter(Scope.Combat, [nameof(DamageTaken), nameof(CombatStarting)],
+            (e, _) => e is DamageTaken d ? Mine(d.PlayerId, d.Blocked) : None, n => $"blocked {n} damage in one fight"),
         ["OrbsInCombat"] = Counter(Scope.Combat, [nameof(OrbChanneled), nameof(CombatStarting)],
             (e, _) => e is OrbChanneled o ? Mine(o.PlayerId) : None, n => $"channeled {n} orbs in one fight"),
         ["PetDamageInCombat"] = Counter(Scope.Combat, [nameof(DamageDealt), nameof(CombatStarting)],
@@ -57,12 +69,16 @@ public static class DetectorCatalog
         // ---- Per room / run -----------------------------------------------------------------
         ["ShopItemsInVisit"] = Counter(Scope.Room, [nameof(ItemPurchased), nameof(RoomEntered)],
             (e, _) => e is ItemPurchased i ? Mine(i.PlayerId) : None, n => $"bought {n} items in one shop visit"),
+        ["GoldSpentInVisit"] = Counter(Scope.Room, [nameof(ItemPurchased), nameof(RoomEntered)],
+            (e, _) => e is ItemPurchased i ? Mine(i.PlayerId, i.Gold) : None, n => $"spent {n} gold in one shop visit"),
         ["RelicsBought"] = Counter(Scope.Run, [nameof(ItemPurchased)],
             (e, _) => e is ItemPurchased i && i.ItemKind.Contains("Relic", StringComparison.Ordinal) ? Mine(i.PlayerId) : None,
             n => $"bought {n} relics"),
         ["CardsRemovedAtShop"] = Counter(Scope.Run, [nameof(ItemPurchased)],
             (e, _) => e is ItemPurchased i && i.ItemKind.Contains("Removal", StringComparison.Ordinal) ? Mine(i.PlayerId) : None,
             n => $"removed {n} card{(n == 1 ? "" : "s")} at shops"),
+        ["PotionsObtained"] = Counter(Scope.Run, [nameof(PotionProcured)],
+            (e, _) => e is PotionProcured p ? Mine(p.PlayerId) : None, n => $"obtained {n} potions"),
         ["PotionsUsed"] = Counter(Scope.Run, [nameof(PotionUsed)],
             (e, _) => e is PotionUsed p ? Mine(p.PlayerId) : None, n => $"used {n} potions"),
         // Everyone in the fight gets these at once, so they never pool and stay off Lockout boards.
@@ -70,6 +86,7 @@ public static class DetectorCatalog
             (e, ctx) => e is CombatWon { RoomType: "Elite" } ? Everyone(ctx) : None, n => $"defeated {n} elites", pools: false, shared: true),
         ["BossesDefeated"] = Counter(Scope.Run, [nameof(CombatWon)],
             (e, ctx) => e is CombatWon { RoomType: "Boss" } ? Everyone(ctx) : None, n => $"defeated {n} bosses", pools: false, shared: true),
+        ["EventRooms"] = new([nameof(RoomEntered)], (p, _) => new EventRoomsDetector(N(p)), Lasting: true, Shared: true),
         ["RestSmiths"] = Counter(Scope.Run, [nameof(RestSmithed)],
             (e, _) => e is RestSmithed r ? Mine(r.PlayerId) : None, n => $"upgraded at {n} rest sites"),
         ["RestHeals"] = Counter(Scope.Run, [nameof(RestHealed)],
@@ -98,6 +115,9 @@ public static class DetectorCatalog
         ["StrengthStacks"] = Threshold([nameof(PowerChanged)],
             (e, _) => e is PowerChanged { OwnerKind: CreatureKind.Player, OwnerPlayerId: { } p, PowerId: "STRENGTH_POWER" } pc ? One(p, pc.Amount) : null,
             n => $"{n} Strength"),
+        // A pet's size is its Max HP (Necrobinder's Osty grows with every Summon). Shown during the fight.
+        ["PetSize"] = Threshold([nameof(Summoned)],
+            (e, _) => e is Summoned s ? One(s.PlayerId, s.PetMaxHp) : null, n => $"Osty grew to {n} Max HP"),
         ["StarsInTurn"] = Counter(Scope.Turn, [nameof(CardPlayed)],
             (e, _) => e is CardPlayed c ? Mine(c.PlayerId, c.StarsSpent) : None, n => $"spent {n} stars in one turn"),
 
@@ -108,6 +128,10 @@ public static class DetectorCatalog
             (_, pooled) => new FlawlessWinsDetector(new HashSet<string> { "Boss" }, 1, "a boss", pooled), Pools: true),
         ["FlawlessHallways"] = new([nameof(HpChanged), nameof(CombatWon), nameof(CombatStarting)],
             (p, pooled) => new FlawlessWinsDetector(new HashSet<string> { "Monster" }, N(p), "normal", pooled), Lasting: true, Pools: true),
+        // Also reads RunAttached for each player's starting Max HP; every session sees that event.
+        ["MaxHpGained"] = new([nameof(HpChanged)],
+            (p, pooled) => new MaxHpGainDetector(N(p), pooled), Lasting: true, Pools: true),
+        ["OrbTypesInCombat"] = new([nameof(OrbChanneled), nameof(CombatStarting)], (p, _) => new OrbTypesDetector(N(p))),
         ["QuickWin"] = new([nameof(CombatWon), nameof(CombatStarting)], (p, _) => new QuickWinDetector(N(p)), Shared: true),
         ["LowHpWin"] = new([nameof(HpChanged), nameof(CombatWon)], (p, _) => new LowHpWinDetector(N(p))),
         ["CardHits"] = new([nameof(DamageDealt), nameof(CardPlayed)], (p, _) => new CardHitsDetector(N(p))),
@@ -120,6 +144,8 @@ public static class DetectorCatalog
             (p, pooled) => new DebuffStacksDetector(N(p), null, pooled), Pools: true),
         ["PoisonStacks"] = new([nameof(PowerChanged), nameof(CombatStarting)],
             (p, pooled) => new DebuffStacksDetector(N(p), Poison, pooled), Pools: true),
+        ["DoomStacks"] = new([nameof(PowerChanged), nameof(CombatStarting)],
+            (p, pooled) => new DebuffStacksDetector(N(p), Doom, pooled), Pools: true),
     };
 
     private const string Poison = "POISON_POWER";

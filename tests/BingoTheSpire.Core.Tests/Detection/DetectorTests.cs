@@ -19,6 +19,7 @@ public class DetectorTests
     {
         private readonly GoalTracker _tracker;
         private int? _round;
+        private int _floor = 1;
         private long _seq;
 
         public Script(string detector, int? n = null, params ulong[] players)
@@ -47,11 +48,21 @@ public class DetectorTests
 
         public Script Send(GameEvent evt)
         {
-            _tracker.Handle(evt with { Seq = ++_seq, At = new RunPosition(0, 1, 1, _round) });
+            _tracker.Handle(evt with { Seq = ++_seq, At = new RunPosition(0, _floor, _floor, _round) });
             return this;
         }
 
         public Script Room(string type = "Monster") => Send(new RoomEntered(type, null));
+
+        /// <summary>Moves to the next floor and enters a room there.</summary>
+        public Script NextFloor(string type = "Monster", string? mapPoint = null)
+        {
+            _floor++;
+            return Send(new RoomEntered(type, null, mapPoint));
+        }
+
+        /// <summary>Enters the room on the current floor again, the way a Continue does.</summary>
+        public Script SameFloor(string type, string? mapPoint = null) => Send(new RoomEntered(type, null, mapPoint));
 
         /// <summary>Enters a combat room and starts the fight on round 1.</summary>
         public Script Fight(string type = "Monster")
@@ -671,5 +682,139 @@ public class DetectorTests
         var named = new Script("DebuffStacks", 5).Fight()
             .Send(new PowerChanged("WEAK_POWER", "Debuff", 5, 5, CreatureKind.Enemy, null, "X", 1, Alex, null, "Faible", "Ver Flou"));
         Assert.Equal("5 Faible on Ver Flou", Assert.Single(named.Completions).Evidence);
+    }
+
+    // ---- Goals added in goal list version 9 ----
+
+    [Fact]
+    public void ZeroCostCards_CountFreePlaysOnly_NotStarsOrAutoPlays()
+    {
+        var s = new Script("ZeroCostInTurn", 2).Fight();
+        s.Play(Alex, energy: 0);
+        s.Play(Alex, energy: 1);
+        s.Send(new CardPlayed(Alex, "STAR_CARD", "Skill", 0, 2, false, CreatureKind.None));
+        s.Send(new CardPlayed(Alex, "HAVOC_PLAYED", "Attack", 0, 0, true, CreatureKind.Enemy));
+        Assert.Empty(s.Completions);
+        s.Play(Alex, energy: 0);
+        Assert.Equal([Alex], s.Winners);
+    }
+
+    [Fact]
+    public void BlockedDamage_AddsUpOverAFight_AndPoolsInTeam()
+    {
+        var solo = new Script("BlockedInCombat", 30).Fight();
+        solo.Send(new DamageTaken(Alex, 5, 20, CreatureKind.Enemy)).Send(new DamageTaken(Alex, 0, 9, CreatureKind.Enemy));
+        Assert.Empty(solo.Completions);
+        solo.Send(new DamageTaken(Alex, 3, 1, CreatureKind.Enemy));
+        Assert.Equal("blocked 30 damage in one fight", Assert.Single(solo.Completions).Evidence);
+
+        var team = new Script(BingoMode.Team, "BlockedInCombat", 30, Alex, Sam).Fight();
+        team.Send(new DamageTaken(Alex, 0, 20, CreatureKind.Enemy)).Send(new DamageTaken(Sam, 0, 10, CreatureKind.Enemy));
+        Assert.Equal([Sam], team.Winners);
+    }
+
+    [Fact]
+    public void Discards_AndShivs_CountWithinOneFight()
+    {
+        var discards = new Script("CardsDiscardedInCombat", 3).Fight();
+        discards.Send(new CardDiscarded(Alex, "STRIKE")).Send(new CardDiscarded(Alex, "DEFEND"));
+        discards.Fight().Send(new CardDiscarded(Alex, "STRIKE"));
+        Assert.Empty(discards.Completions);
+
+        var shivs = new Script("ShivsInCombat", 2).Fight();
+        shivs.Play(Alex, card: "SHIV", energy: 0).Play(Alex, card: "STRIKE");
+        Assert.Empty(shivs.Completions);
+        shivs.Play(Alex, card: "SHIV", energy: 0);
+        Assert.Equal("played 2 Shivs in one fight", Assert.Single(shivs.Completions).Evidence);
+    }
+
+    [Fact]
+    public void GoldSpent_CountsOneShopVisit()
+    {
+        var s = new Script("GoldSpentInVisit", 200).Room("Shop");
+        s.Send(new ItemPurchased(Alex, "MerchantCardEntry", 120));
+        s.NextFloor("Shop").Send(new ItemPurchased(Alex, "MerchantRelicEntry", 150));
+        Assert.Empty(s.Completions);
+        s.Send(new ItemPurchased(Alex, "MerchantCardRemovalEntry", 75));
+        Assert.Equal("spent 225 gold in one shop visit", Assert.Single(s.Completions).Evidence);
+    }
+
+    [Fact]
+    public void PotionsObtained_AddUpOverTheRun()
+    {
+        var s = new Script("PotionsObtained", 2);
+        s.Send(new PotionProcured(Alex, "FIRE_POTION")).NextFloor().Send(new PotionProcured(Alex, "BLOCK_POTION"));
+        Assert.Equal([Alex], s.Winners);
+    }
+
+    [Fact]
+    public void EventRooms_CountForEveryone_OncePerFloor_WithoutAncients()
+    {
+        var s = new Script(BingoMode.Team, "EventRooms", 2, Alex, Sam);
+        s.NextFloor("Event", "Ancient");
+        s.NextFloor("Event", "Unknown");
+        s.SameFloor("Event", "Unknown"); // entered again after a Continue
+        s.NextFloor("Monster", "Unknown");
+        Assert.Empty(s.Completions);
+        Assert.Equal((1, 1), (s.Progress[Alex], s.Progress[Sam]));
+        s.NextFloor("Event", "Unknown");
+        Assert.Equal([Alex, Sam], s.Winners);
+        Assert.Equal("visited 2 event rooms", s.Completions[0].Evidence);
+    }
+
+    [Fact]
+    public void MaxHpGained_AddsUpRises_FromTheStartingMaxHp()
+    {
+        var s = new Script("MaxHpGained", 10);
+        s.Send(new RunAttached("TEST", "Standard", false, 0, [new PlayerInfo(Alex, "IRONCLAD", 80)], Alex));
+        s.Send(new HpChanged(Alex, 6, 86, 86));  // +6 Max HP, healed by the same
+        s.Send(new HpChanged(Alex, -10, 76, 86)); // damage
+        s.Send(new HpChanged(Alex, -5, 71, 81));  // Max HP lost: not taken off the gains
+        Assert.Empty(s.Completions);
+        Assert.Equal(6, s.Progress[Alex]);
+        s.Send(new HpChanged(Alex, 4, 75, 85));
+        Assert.Equal("gained 10 Max HP", Assert.Single(s.Completions).Evidence);
+    }
+
+    [Fact]
+    public void MaxHpGained_PoolsInTeam()
+    {
+        var s = new Script(BingoMode.Team, "MaxHpGained", 10, Alex, Sam);
+        s.Send(new RunAttached("TEST", "Standard", false, 0, [new PlayerInfo(Alex, "IRONCLAD", 80), new PlayerInfo(Sam, "SILENT", 70)], Alex));
+        s.Send(new HpChanged(Alex, 5, 85, 85)).Send(new HpChanged(Sam, 5, 75, 75));
+        Assert.Equal([Sam], s.Winners);
+        Assert.Equal("gained 10 Max HP (team total)", s.Completions[0].Evidence);
+    }
+
+    [Fact]
+    public void OrbTypes_CountDifferentOrbsInOneFight()
+    {
+        var s = new Script("OrbTypesInCombat", 3).Fight();
+        s.Send(new OrbChanneled(Alex, "LIGHTNING_ORB")).Send(new OrbChanneled(Alex, "LIGHTNING_ORB")).Send(new OrbChanneled(Alex, "FROST_ORB"));
+        s.Fight().Send(new OrbChanneled(Alex, "DARK_ORB"));
+        Assert.Empty(s.Completions);
+        s.Send(new OrbChanneled(Alex, "LIGHTNING_ORB")).Send(new OrbChanneled(Alex, "PLASMA_ORB"));
+        Assert.Equal("channeled 3 orb types in one fight", Assert.Single(s.Completions).Evidence);
+    }
+
+    [Fact]
+    public void DoomStacks_CountOnlyDoom()
+    {
+        var s = new Script("DoomStacks", 15).Fight();
+        s.Debuff(Alex, 3, "POISON_POWER", 20, 20);
+        Assert.Empty(s.Completions);
+        s.Debuff(Alex, 3, "DOOM_POWER", 15, 15);
+        Assert.Equal([Alex], s.Winners);
+    }
+
+    [Fact]
+    public void OstySize_IsOnePlayersPet_EvenInTeam()
+    {
+        var s = new Script(BingoMode.Team, "PetSize", 25, Alex, Sam).Fight();
+        s.Send(new Summoned(Alex, 5, 20)).Send(new Summoned(Sam, 6, 20));
+        Assert.Empty(s.Completions);
+        s.Send(new Summoned(Alex, 5, 25));
+        Assert.Equal([Alex], s.Winners);
+        Assert.Equal("Osty grew to 25 Max HP", s.Completions[0].Evidence);
     }
 }

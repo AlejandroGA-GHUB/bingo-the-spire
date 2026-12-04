@@ -80,13 +80,14 @@ Rules for every mode:
 - **Team: counts and amounts add up across the team,** within the goal's own turn, fight or run. "Draw 25+ cards in a single turn" counts both players' draws in the same turn; "Use 9 potions" counts everyone's potions; "Have 1050+ gold" adds every purse.
   - Pooled goals get bigger numbers: each player after the first adds 75% of the solo number, rounded to a clean value (2 players: 5 → 9, 10 → 18, 20 → 35, 400 → 700). A few goals set their own Team number where that rule doesn't fit. Different debuffs on one enemy is solo +1, since a teammate brings a few new kinds rather than a second set. Near-exact kills are about luck, not something two players build together. Each further player adds the same step again.
   - A tier can set its 2-player number by hand instead (`"team": { "n": 6 }`), for fine-tuning; each further player adds the same step again.
-  - **Stacks of one buff pool by buff:** the same buff on every player adds up (14 Return Blade and 8 Return Blade make 22), but different buffs never do. Building one buff together is far easier than alone, so its Team numbers are only a little higher (5/10/20/30 → 7/13/25/35).
+  - **Stacks of one buff pool by buff:** the same buff on every player adds up (14 Return Blade and 8 Return Blade make 22), but different buffs never do. Building one buff together is far easier than alone, so its Team numbers are only a little higher (5/10/20/30/50 → 7/13/25/35/60).
   - **Flawless fights pool too:** every player who wins a normal fight without losing HP adds one, so a fight where both stay clean counts twice.
   - The square goes to whoever's share reached the target.
-  - **Not pooled** (one moment for one person): single hits, overkill, card cost, surviving one big hit, quick wins, low-HP wins, Strength and different buffs at once. Elites and bosses defeated already count for everyone in the fight.
+  - **Not pooled** (one moment for one person): single hits, overkill, card cost, surviving one big hit, quick wins, low-HP wins, Strength, different buffs at once, different orb types in a fight and Osty's size (one player's Osty has to reach it). Elites and bosses defeated and event rooms visited already count for everyone.
+  - **Character goals scale with the whole team**, even when only one player is that character.
   - **Progress is the team's:** every player's board shows the same bars. For goals that don't pool, that's the best any player has so far (a teammate's 4/10 shows on your board too).
 - In Versus and Lockout, the board only uses goals that **every** player's character can complete. In Team, a character's goals can appear if **anyone** is playing that character. Modded characters only get the general goals (section 6.4).
-- **Lockout leaves out goals every player completes at the same moment:** elites defeated, bosses defeated and quick wins (a fight ends for everyone at once). Nobody could win those squares, so the host would always get them. The detector catalog marks these as `Shared`, so new goals built the same way are left out too. Versus and Team keep them.
+- **Lockout leaves out goals every player completes at the same moment:** elites defeated, bosses defeated and quick wins (a fight ends for everyone at once), and event rooms visited (everyone enters each room together). Nobody could win those squares, so the host would always get them. The detector catalog marks these as `Shared`, so new goals built the same way are left out too. Versus and Team keep them.
 - Lockout can be used to block other players (including taking the kill on an elite). That's part of the mode, and players choose it on purpose. Versus is the default for that reason.
 - If a player leaves or disconnects, their squares stay theirs. When they come back, they get the current board (section 7).
 
@@ -122,7 +123,7 @@ Two players can complete a goal at the same moment, e.g. both win the same elite
 - **On the board** it shows a **TIE!** stamp instead of DONE, with "with Sam" underneath, each name in its player's color: "with Sam & Kim", "with everyone" when every other player has it, and "with 2 others" when the names don't fit. Hovering lists everyone.
 - **The pop-up** is a gold "TIE!" card: "You and Sam got it at the same moment: the square is shared". It replaces the first player's SQUARE COMPLETE! for that square, whether it's still waiting or already showing, so nobody gets both. Players who aren't in the tie see "SAM & KIM TIED FOR A SQUARE".
 - **A draw:** if the tied square finishes the first line of more than one player, they share first place and **all win**. Results show both as 1st, "Won the bingo (a draw)". In general, players whose first lines come from the same tied square share a place (1, 1, 3).
-- Goals that every player always completes together (elites and bosses defeated, quick wins) are left off Lockout boards instead (section 4.3).
+- Goals that every player always completes together (elites and bosses defeated, quick wins, event rooms) are left off Lockout boards instead (section 4.3).
 - **Known gap:** the clinch is checked as each result arrives. If the very claim that clinches is later tied, the clinch has already been called. That needs the clinching square itself to be a tie, so it's left as is.
 
 ### 4.4 In-run UI
@@ -236,6 +237,10 @@ Each goal in the goal list is a **template plus parameters**, so difficulty can 
   - **Kills by Poison or Doom** count for the player who last added Poison or Doom to that enemy, including near-exact kills (209 to 211 Doom on an enemy with 209 HP is 2 or less overkill).
   - **Evidence** uses names as the game shows them ("12 Weak on Fuzzy Wurm Crawler"), in the game's language.
   - **Without losing HP** means the player's HP never went down during the fight, including HP paid for their own cards.
+  - **Discards** are only those caused by card effects. The hand going to the discard pile at the end of a turn isn't one.
+  - **Max HP gained** adds up every rise in a player's Max HP over the run; losing Max HP doesn't take any back.
+  - **Event rooms** are rooms that turn out to be events. Ancient rooms (the event that opens each act) don't count, and a room entered again after a Continue counts once.
+  - **Osty's size** is his Max HP, which grows with every Summon.
   - **Fights won** (elites, bosses, quick wins) count for every player in the fight. Skipping a fight with the dev console counts as winning it; the mod doesn't police cheats.
   - When a co-op player's share can't be told apart in the game's numbers (two players stacking Poison on one enemy), detectors track each player's own share instead.
 
@@ -247,9 +252,14 @@ Each goal in the goal list is a **template plus parameters**, so difficulty can 
 - If another mod changes the game so much that a goal can never be completed, that's acceptable. That should be rare, and it's the player's choice to combine those mods.
 
 ### 6.5 First goal list (v1)
-The list lives in `src/BingoTheSpire.Core/Goals/goals.json` (goal list version 8, 44 goals):
-- **39 general goals**, which count modded content: cards, Attacks and Skills per turn; Powers per fight; draw, energy, expensive cards and 3+ cost cards per fight; exhaust, shuffles and created cards; damage per turn, single hits, overkill, killing blows with 2 or less overkill, kills on the first turn of a fight (counted over the run), hits and kills from one card; Block held at once (Block kept from earlier turns counts); flawless elites, bosses and normal fights; quick wins, low-HP wins and surviving big hits; elites and bosses defeated; debuff variety and stacks, buff variety and stacks; potions per fight and per run; shop sprees, relics bought and card removals; gold held; rest-site upgrades and rests.
-- **5 character goals:** Ironclad Strength, Silent Poison, Defect orbs, Necrobinder pet damage and Regent stars.
+The list lives in `src/BingoTheSpire.Core/Goals/goals.json` (goal list version 9, 54 goals):
+- **43 general goals**, which count modded content: cards, Attacks, Skills and 0-cost cards per turn; Powers per fight; draw, energy, expensive cards and 3+ cost cards per fight; exhaust, shuffles and created cards; damage per turn, single hits, overkill, killing blows with 2 or less overkill, kills on the first turn of a fight (counted over the run), hits and kills from one card; Block held at once (Block kept from earlier turns counts) and damage blocked in a fight; flawless elites, bosses and normal fights; quick wins, low-HP wins and surviving big hits; Max HP gained; elites and bosses defeated; debuff variety, buff variety; potions per fight, used and obtained; shop sprees, gold spent in one visit, relics bought and card removals; gold held; event rooms visited; rest-site upgrades and rests.
+- **11 character goals:**
+  - Ironclad: Strength, stacks of one buff.
+  - Silent: Poison, discards, Shivs.
+  - Defect: orbs channeled, different orb types.
+  - Necrobinder: Doom, pet damage, Osty's size.
+  - Regent: stars.
 - **Not yet possible,** because they need more events from the game: deck and run state (fully upgraded deck, unique cards, number of relics) and time (act cleared within a time limit).
 
 ## 7. Co-op syncing

@@ -120,6 +120,13 @@ public sealed class CombatHookListener : HookListener
         return Task.CompletedTask;
     }
 
+    [Emits(nameof(Summoned))]
+    public override Task AfterSummon(PlayerChoiceContext choiceContext, Player summoner, decimal amount)
+    {
+        Adapter.Safe(nameof(AfterSummon), () => Adapter.OnSummoned(summoner, amount));
+        return Task.CompletedTask;
+    }
+
     [Emits(nameof(OrbEvoked))]
     public override Task AfterOrbEvoked(PlayerChoiceContext choiceContext, OrbModel orb, IEnumerable<Creature> targets)
     {

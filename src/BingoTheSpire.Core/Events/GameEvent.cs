@@ -43,6 +43,7 @@ namespace BingoTheSpire.Core.Events;
 [JsonDerivedType(typeof(RestHealed), nameof(RestHealed))]
 [JsonDerivedType(typeof(RestSmithed), nameof(RestSmithed))]
 [JsonDerivedType(typeof(RewardTaken), nameof(RewardTaken))]
+[JsonDerivedType(typeof(Summoned), nameof(Summoned))]
 public abstract record GameEvent
 {
     /// <summary>Order of the event within the run, assigned when published.</summary>
@@ -78,7 +79,8 @@ public static class CreatureKind
     public const string None = "none";
 }
 
-public sealed record PlayerInfo(ulong PlayerId, string CharacterId);
+/// <param name="MaxHp">The player's Max HP when the mod attached, or 0 if unknown (older journals).</param>
+public sealed record PlayerInfo(ulong PlayerId, string CharacterId, int MaxHp = 0);
 
 // ---- Run and map -------------------------------------------------------------------------
 
@@ -103,7 +105,11 @@ public sealed record GameSaved : GameEvent;
 public sealed record ActEntered(int ActIndex, string ActId) : GameEvent;
 
 /// <param name="RoomType">"Monster", "Elite", "Boss", "Treasure", "Shop", "Event", "RestSite", …</param>
-public sealed record RoomEntered(string RoomType, string? RoomId) : GameEvent;
+/// <param name="MapPoint">
+/// The kind of map point the room is on: "Unknown" (a ? room), "Ancient" (the event that opens each
+/// act), "Monster", "Shop", … Null if unknown (older journals).
+/// </param>
+public sealed record RoomEntered(string RoomType, string? RoomId, string? MapPoint = null) : GameEvent;
 
 // ---- Combat flow -------------------------------------------------------------------------
 
@@ -176,6 +182,11 @@ public sealed record PowerChanged(
     string PowerId, string PowerType, int Delta, int Amount,
     string OwnerKind, ulong? OwnerPlayerId, string? OwnerId, uint? OwnerCombatId, ulong? ApplierPlayerId, string? CardId,
     string? PowerName = null, string? OwnerName = null) : GameEvent;
+
+/// <summary>A player summoned their pet, or made it bigger (Necrobinder's Osty, or a modded pet).</summary>
+/// <param name="Amount">Max HP the summon added.</param>
+/// <param name="PetMaxHp">The pet's Max HP right after the summon: its size.</param>
+public sealed record Summoned(ulong PlayerId, int Amount, int PetMaxHp) : GameEvent;
 
 public sealed record OrbChanneled(ulong PlayerId, string OrbId) : GameEvent;
 
